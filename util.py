@@ -6,7 +6,6 @@ import sklearn.metrics
 import sklearn.preprocessing
 import matplotlib.pyplot as plt
 import seaborn as sns
-from swifter import swifter
 import optuna
 import json
 
@@ -42,7 +41,7 @@ def value_counts(df):
 
 # 将类别特征 (String) 编码成整数 (int)
 def label_encoder(df):
-    cat_feats = [col for col in df.columns if df[col].dtypes == np.dtype('object')]
+    cat_feats = [col for col in df.columns if pd.api.types.is_string_dtype(df[col].dtype)]
     for col in cat_feats:
         df[col] = sklearn.preprocessing.LabelEncoder().fit_transform(df[col])
     return df
@@ -51,9 +50,9 @@ def label_encoder(df):
 # 改进的 label_encoder：去除特征值前后空格，返回 特征与标签映射 和 类别特征名
 def label_encoder_trim(df):
     kkv_dict = dict()
-    cat_feats = [col for col in df.columns if df[col].dtypes == np.dtype('object')]
+    cat_feats = [col for col in df.columns if pd.api.types.is_string_dtype(df[col].dtype)]
     for col in cat_feats:
-        df[col] = df[col].swifter.apply(lambda e: e.strip())
+        df[col] = df[col].str.strip()
 
         le = sklearn.preprocessing.LabelEncoder()
         df[col] = le.fit_transform(df[col])
@@ -74,7 +73,7 @@ def load_label_encoder(df, kkv_file_path):
         kkv = json.load(f)
 
     for k, kv in kkv.items():
-        df[k] = df[k].swifter.apply(lambda e: kv.get(e.strip(), -1))  
+        df[k] = df[k].str.strip().map(kv).fillna(-1).astype(int)
 
     return df, kkv
 
@@ -102,7 +101,7 @@ class AdaptiveLearningRate:
         self.learning_rate = learning_rate
         self.decay_rate = decay_rate
         self.patience = patience
-        self.best_score = float('inf')
+        self.best_score = -float('inf')
         self.wait_count = 0
 
     def callback(self, env):
@@ -124,8 +123,7 @@ class AdaptiveLearningRate:
                 print(f"Learning rate ==> {self.learning_rate:.3f} (-{pre - self.learning_rate:.4f})")
             self.wait_count = 0  # 重置等待次数
 
-        # 更新学习率
-        env.model.params['learning_rate'] = self.learning_rate
+            env.model.reset_parameter({'learning_rate': self.learning_rate})
 
 
 # 用 y_pred 评估线性回归任务
@@ -170,7 +168,8 @@ def gen_threshold_cdf(y_pred, rate, interval=100):
     pdf = kde.evaluate(xx)
     cdf = np.cumsum(pdf) * (xx[1] - xx[0])
 
-    px = 0
+    px = xx[0]
+    xa = xx[-1]
     for x, y in zip(xx, cdf):
         if y > rate:
             xa = (px + x) / 2
