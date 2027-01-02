@@ -82,7 +82,9 @@ def load_label_encoder(df, kkv_file_path):
 def gen_scale_pos_weight(y_train):
     # assuming dataset is highly imbalanced
     total_positive_samples = sum(y_train)
-    total_negative_samples = len(y_train) - sum(y_train)
+    total_negative_samples = len(y_train) - total_positive_samples
+    if not total_positive_samples or not total_negative_samples:
+        raise ValueError("Class weighting requires both positive and negative samples")
     scale_pos_weight = total_negative_samples / total_positive_samples
     return scale_pos_weight
 
@@ -183,6 +185,8 @@ def gen_threshold_cdf(y_pred, rate, interval=100):
 def eval_binary(y_true, y_pred, n_trials=200, ret=False, threshold=None):
     
     # 直接用 y_pred 可以计算的指标
+    if len(set(y_true)) < 2:
+        raise ValueError("ROC AUC requires both positive and negative samples")
     auc = sklearn.metrics.roc_auc_score(y_true=y_true, y_score=y_pred)
     log_loss = sklearn.metrics.log_loss(y_true=y_true, y_pred=y_pred)
     
@@ -197,7 +201,7 @@ def eval_binary(y_true, y_pred, n_trials=200, ret=False, threshold=None):
     precision = sklearn.metrics.precision_score(y_true=y_true, y_pred=y_label)
     recall = sklearn.metrics.recall_score(y_true=y_true, y_pred=y_label)
     f1 = sklearn.metrics.f1_score(y_true=y_true, y_pred=y_label)
-    cm = sklearn.metrics.confusion_matrix(y_true=y_true, y_pred=y_label)
+    cm = sklearn.metrics.confusion_matrix(y_true=y_true, y_pred=y_label, labels=[0, 1])
     tn, fp, fn, tp = cm.ravel()
 
     print(f'threshold: {threshold:.5f}')
@@ -240,7 +244,7 @@ def roc_curve(y_true, y_score):
 
 # 绘制混淆矩阵
 def confusion_matrix(y_true, y_label):
-    cm = sklearn.metrics.confusion_matrix(y_true=y_true, y_pred=y_label)
+    cm = sklearn.metrics.confusion_matrix(y_true=y_true, y_pred=y_label, labels=[0, 1])
     cm_matrix = pd.DataFrame(data=cm, columns=['Predict Negative:0', 'Predict Positive:1'], 
                                  index=['Actual Negative:0', 'Actual Positive:1'])
     sns.heatmap(cm_matrix, annot=True, fmt='d', cmap='YlGnBu')
